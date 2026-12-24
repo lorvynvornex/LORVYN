@@ -1,0 +1,28 @@
+# Frontend dependencies and build output
+web/node_modules/
+web/dist/
+web/.vite/
+
+# Frontend environment files (keep the example template)
+web/.env
+web/.env.*
+!web/.env.example
+
+# Backend environment and Python runtime
+api/.venv/
+api/__pycache__/
+api/**/__pycache__/
+api/*.py[cod]
+api/db.sqlite3
+api/staticfiles/
+api/.env
+api/.env.*
+!api/.env.example
+
+# Local runtime and editor files
+*.log
+*.err
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
