@@ -1,7 +1,8 @@
 from rest_framework.routers import DefaultRouter
-from .views import ClientViewSet, LeadViewSet, ProjectViewSet, TaskViewSet, MilestoneViewSet, DeliverableViewSet, InvoiceViewSet, TimeEntryViewSet, MessageViewSet, ActivityViewSet
+from .views import MembershipViewSet, ClientViewSet, LeadViewSet, ProjectViewSet, TaskViewSet, MilestoneViewSet, DeliverableViewSet, InvoiceViewSet, TimeEntryViewSet, MessageViewSet, ActivityViewSet
 
 router = DefaultRouter()
+router.register("members", MembershipViewSet, basename="membership")
 router.register("clients", ClientViewSet)
 router.register("leads", LeadViewSet)
 router.register("projects", ProjectViewSet)

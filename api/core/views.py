@@ -7,12 +7,14 @@ from rest_framework import generics, viewsets, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
+from .permissions import WorkspaceRolePermission
 from rest_framework_simplejwt.tokens import RefreshToken
-from .models import Workspace, Client, Lead, Project, Task, Milestone, Deliverable, Invoice, TimeEntry, Message, ActivityLog, ContactInquiry
+from .models import Workspace, Membership, Client, Lead, Project, Task, Milestone, Deliverable, Invoice, TimeEntry, Message, ActivityLog, ContactInquiry
 from .serializers import (
     RegisterSerializer, UserSerializer, WorkspaceSerializer, ClientSerializer, LeadSerializer,
     ProjectSerializer, TaskSerializer, MilestoneSerializer, DeliverableSerializer, InvoiceSerializer,
-    TimeEntrySerializer, MessageSerializer, ActivitySerializer, ContactInquirySerializer,
+    TimeEntrySerializer, MessageSerializer, ActivitySerializer, ContactInquirySerializer, MembershipSerializer,
 )
 User = get_user_model()
 
@@ -74,16 +76,34 @@ def workspace_for(user):
     membership = user.memberships.select_related("workspace").order_by("joined_at").first()
     return membership.workspace if membership else None
 
+
+def require_workspace(user):
+    workspace = workspace_for(user)
+    if workspace is None:
+        raise PermissionDenied("An active workspace membership is required.")
+    return workspace
+
+
 class WorkspaceViewSetMixin:
+    permission_classes = [WorkspaceRolePermission]
+
     def get_workspace(self):
-        return workspace_for(self.request.user)
+        return require_workspace(self.request.user)
+
     def get_queryset(self):
-        workspace = self.get_workspace()
-        if not workspace:
-            return self.queryset.none()
-        return self.queryset.filter(workspace=workspace)
+        return self.queryset.filter(workspace=self.get_workspace())
     def perform_create(self, serializer):
         serializer.save(workspace=self.get_workspace())
+
+class MembershipViewSet(viewsets.ReadOnlyModelViewSet):
+    permission_classes = [WorkspaceRolePermission]
+    queryset = Membership.objects.select_related("workspace", "user")
+    serializer_class = MembershipSerializer
+
+    def get_queryset(self):
+        workspace = require_workspace(self.request.user)
+        return self.queryset.filter(workspace=workspace).order_by("joined_at")
+
 
 class ClientViewSet(WorkspaceViewSetMixin, viewsets.ModelViewSet):
     queryset = Client.objects.all()
@@ -112,18 +132,20 @@ class TaskViewSet(WorkspaceViewSetMixin, viewsets.ModelViewSet):
     filterset_fields = ["status","priority","project","assignee"]
 
 class MilestoneViewSet(viewsets.ModelViewSet):
+    permission_classes = [WorkspaceRolePermission]
     queryset = Milestone.objects.select_related("project")
     serializer_class = MilestoneSerializer
     def get_queryset(self):
-        workspace = workspace_for(self.request.user)
-        return self.queryset.filter(project__workspace=workspace) if workspace else self.queryset.none()
+        workspace = require_workspace(self.request.user)
+        return self.queryset.filter(project__workspace=workspace)
 
 class DeliverableViewSet(viewsets.ModelViewSet):
+    permission_classes = [WorkspaceRolePermission]
     queryset = Deliverable.objects.select_related("project")
     serializer_class = DeliverableSerializer
     def get_queryset(self):
-        workspace = workspace_for(self.request.user)
-        return self.queryset.filter(project__workspace=workspace) if workspace else self.queryset.none()
+        workspace = require_workspace(self.request.user)
+        return self.queryset.filter(project__workspace=workspace)
     @action(detail=True, methods=["post"])
     def approve(self, request, pk=None):
         item = self.get_object()
@@ -151,23 +173,24 @@ class TimeEntryViewSet(WorkspaceViewSetMixin, viewsets.ModelViewSet):
         serializer.save(workspace=self.get_workspace(), user=self.request.user)
 
 class MessageViewSet(viewsets.ModelViewSet):
+    permission_classes = [WorkspaceRolePermission]
     queryset = Message.objects.select_related("project","sender")
     serializer_class = MessageSerializer
     def get_queryset(self):
-        workspace = workspace_for(self.request.user)
-        return self.queryset.filter(project__workspace=workspace) if workspace else self.queryset.none()
+        workspace = require_workspace(self.request.user)
+        return self.queryset.filter(project__workspace=workspace)
     def perform_create(self, serializer):
         serializer.save(sender=self.request.user)
 
 class ActivityViewSet(WorkspaceViewSetMixin, viewsets.ReadOnlyModelViewSet):
+    permission_classes = [WorkspaceRolePermission]
     queryset = ActivityLog.objects.select_related("actor")
     serializer_class = ActivitySerializer
 
 class DashboardView(APIView):
+    permission_classes = [WorkspaceRolePermission]
     def get(self, request):
-        ws = workspace_for(request.user)
-        if not ws:
-            return Response({"detail":"Workspace not found."}, status=404)
+        ws = require_workspace(request.user)
         projects = Project.objects.filter(workspace=ws)
         clients = Client.objects.filter(workspace=ws)
         invoices = Invoice.objects.filter(workspace=ws)
